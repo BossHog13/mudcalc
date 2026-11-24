@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mud Calc tests</title>
+<style>body{font:14px system-ui,sans-serif;padding:16px}.p{color:#3B6D11}.f{color:#A32D2D;font-weight:600}</style>
+</head><body>
+<h1>Calculation checks</h1>
+<p>Expected values come from Drilling-formulas-Calculation-sheet-Version-1.5.xls and Cement Calc.xls, or from hand calculation where noted.</p>
+<div id="out"></div>
+<script src="calc.js"></script>
+<script>
+const C = window.Calc, out = document.getElementById('out');
+let pass = 0, fail = 0;
+function eq(name, got, want, tol) {
+  tol = tol ?? Math.max(Math.abs(want) * 1e-4, 1e-6);
+  const ok = Math.abs(got - want) <= tol;
+  ok ? pass++ : fail++;
+  out.insertAdjacentHTML('beforeend', `<div class="${ok ? 'p' : 'f'}">${ok ? 'PASS' : 'FAIL'} ${name}: got ${got}, want ${want}</div>`);
+}
+
+// Pump Out sheet
+eq('triplex 6x12 97%', C.pumpTriplex(6, 12, 97), 0.10182672);
+eq('duplex 6/2x12 85%', C.pumpDuplex(6, 2, 12, 85), 0.1123632);
+// Inner / Annular capacity sheets
+eq('capacity 6.125', C.cap(6.125), 0.03644416650476005);
+eq('annular 8.5x5', C.annCap(8.5, 5), 0.04590052457742374);
+eq('displacement 9.625/8.835', C.displacement(9.625, 8.835), 0.014166893335923822);
+// Mud Calculation-Barite sheet
+let w = C.weightUp('barite', 17.1, 20, 250);
+eq('barite sx/100bbl', w.per100, 284.2);
+eq('barite total sx', w.sacks, 710.5);
+w = C.weightUp('barite', 18.9, 20, 307);
+eq('barite vol gain', w.gain, 22.513333333333364);
+w = C.weightUp('barite', 16.4, 20, 110);
+eq('barite starting vol', w.startVol, 88.70967741935483);
+// Slug sheet
+const s1 = C.slugVolume(400, 0.017, 12.4, 16.4);
+eq('slug hp', s1.hp, 257.92); eq('slug length', s1.len, 1240); eq('slug vol', s1.vol, 21.08);
+eq('slug weight', C.slugWeight(400, 40, 0.015, 11.8).weight, 13.57);
+// Pump pressure and stroke sheet
+eq('new pump pressure', C.newPumpPressure(2500, 40, 25), 976.5625);
+eq('new pump pressure factor', C.newPumpPressure(2500, 40, 25, 1.8721404780053523), 1037.047685992516);
+// Lag time sheet
+eq('lag time min', C.lagTime(250, 300, 0.102).min, 35);
+eq('lag time stks', C.lagTime(250, 300, 0.102).stks, 2450.9803921568628);
+// AV sheet (bbl/min version = 24.5*gpm with gpm = bpm*42)
+eq('AV 13 bpm 10x5', C.av(13 * 42, 10, 5), 178.42933333333335, 0.05);
+// HP sheet: 12 ppg, 5000 m
+eq('HP 12 ppg 16404 ft', C.hydro(12, 5000 * 3.28084), 10236.72, 1);
+// PV/YP sheet (300 = 35, YP = 14 -> PV 21, 600 = 56)
+eq('PV', C.pvyp(56, 35).pv, 21); eq('YP', C.pvyp(56, 35).yp, 14);
+// Cement Calc.xls lead: 145.03 bbl, 1.4 yield, 6.86 gal/sk
+const cs = C.cementSacks(145.03290751894306, 1.4, 6.86);
+eq('cement sacks', cs.sacks, 581.644116111327, 0.01);
+eq('cement mix water', cs.waterBbl, 95.00187229818341, 0.01);
+// Cement sheet lead annulus 12-1/4 x 9-5/8 from 4000 to 6000 ft = 111.56 bbl
+const m9 = C.cementModel({ casingId: 8.535, casingOd: 9.625, holeSize: 12.25, shoe: 8320, floatCollar: 8233, td: 8362,
+  prevId: 12.615, prevShoe: 2000, lines: 0, mudWeight: 11, stages: [] });
+eq('lead gauge annulus 4000-6000', m9.annVolBetween(4000, 6000), 111.56377501457159, 0.01);
+eq('shoe track bbl (sheet "floats" 6.16)', m9.shoeTrack.bbl, 6.157, 0.01);
+
+// Well model: hand calc
+const wm = C.wellModel({ casingId: 8.535, shoe: 8320, holeSize: 8.5, td: 10500, dpOd: 5, dpId: 4.276, bhaOd: 6.5, bhaId: 2.813,
+  bhaLen: 600, pits: 450, liner: 6, stroke: 12, eff: 97, spm: 90 });
+eq('surface to bit', wm.surfaceToBit, 9900 * C.cap(4.276) + 600 * C.cap(2.813));
+eq('bottoms up', wm.bottomsUp, 8320 * C.annCap(8.535, 5) + 1580 * C.annCap(8.5, 5) + 600 * C.annCap(8.5, 6.5));
+eq('suction to suction', wm.suctionToSuction, wm.surfaceToBit + wm.bottomsUp + 450);
+
+// Survey: vertical then 90 deg -> TVD flat
+const tv = C.surveyTvd(C.parseSurvey('0 0 0\n1000 0 0\n2000 90 0\n5000 90 0'));
+eq('survey TVD at 1000', tv(1000), 1000);
+eq('survey TVD at 2000 (radius 1000*2/pi)', tv(2000), 1000 + 2000 / Math.PI, 0.5);
+eq('survey TVD flat lateral', tv(5000), tv(2000), 0.01);
+const pt = C.profileTvd(9500, 10, 90);
+eq('profile TVD at shoe 18000', pt(18000), 9500 + 5729.58 / 10, 0.5);
+
+// Horizontal cement job: hand calc of final lift ~712 psi
+const hz = C.cementModel({ casingId: 4.778, casingOd: 5.5, holeSize: 8.75, shoe: 18000, floatCollar: 17900, td: 18050,
+  prevId: 8.835, prevShoe: 9000, lines: 2, mudWeight: 10, dispBpm: 8,
+  profile: { mode: 'simple', kop: 9500, bur: 10, inc: 90 },
+  stages: [{ name: 'Spacer', kind: 'spacer', bbl: 60, ppg: 11, bpm: 5 }, { name: 'Lead', kind: 'cement', bbl: 410, ppg: 12, bpm: 7 },
+    { name: 'Tail', kind: 'cement', bbl: 235, ppg: 15, bpm: 6 }, { name: 'Water', kind: 'water', bbl: 10, ppg: 8.33, bpm: 6 }] });
+eq('volume to bump', hz.Vfc, 2 + 17900 * C.cap(4.778));
+eq('bump total', hz.BUMP, 705 + hz.Vfc);
+eq('auto mud displacement', hz.S[4].v, hz.Vfc - 10);
+eq('final lift (hand calc ~712)', hz.finalLift(), 711.5, 3);
+eq('lift at start', hz.lift(0), 0);
+eq('spacer to surface gauge', hz.toSurface(0).gauge, hz.Vtot);
+// TOC volume: lead 4000-14000 = cased 4000-9000 (no excess) + open hole 9000-14000 x 1.3
+eq('lead from TOC, excess on open hole only', C.slurryFromToc(hz, 4000, 14000, 30, false),
+  5000 * C.annCap(8.835, 5.5) + 5000 * C.annCap(8.75, 5.5) * 1.3);
+eq('tail from TOC incl shoe track and rathole', C.slurryFromToc(hz, 14000, 18000, 30, true),
+  4000 * C.annCap(8.75, 5.5) * 1.3 + 100 * C.cap(4.778) + 50 * C.cap(8.75) * 1.3);
+eq('time to bump', hz.jobTime(), 60 / 5 + 410 / 7 + 235 / 6 + 10 / 6 + hz.S[4].v / 8);
+
+out.insertAdjacentHTML('afterbegin', `<h2 id="sum" class="${fail ? 'f' : 'p'}">${pass} passed, ${fail} failed</h2>`);
+</script>
+</body></html>
