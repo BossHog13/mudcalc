@@ -93,9 +93,24 @@ eq('tail from TOC incl shoe track and rathole', C.slurryFromToc(hz, 14000, 18000
 const bj = C.cementModel({ casingId: 4.778, casingOd: 5.5, holeSize: 8.75, shoe: 18000, floatCollar: 17900, mudWeight: 10, burstDepth: 10000, stages: [] });
 eq('burst: casing to sub', bj.burst.toSub, 221.7727, 0.001);
 eq('burst: sub to float', bj.burst.subToFloat, 175.2005, 0.001);
+eq('burst: fill air above sub', C.cementModel({ casingId: 4.778, casingOd: 5.5, holeSize: 8.75, shoe: 18000, floatCollar: 17900, lines: 2, burstDepth: 10000, stages: [] }).burst.fill, 223.7727);
+eq('burst: no air, no fill', C.cementModel({ casingId: 4.778, shoe: 18000, lines: 2, burstDepth: 10000, burstAir: 'none', stages: [] }).burst.fill, 0);
 eq('burst: hydrostatic (vertical)', bj.burst.hydro, 5200);
 // Cement Calc.xls casing volume runs from the wellhead at 350.28 ft to the float at 8233 ft
 eq('sheet casing displacement', (8233 - 350.28) * C.cap(8.535), 557.8263014688167);
+// Liner + 3-part BHA: expected values worked out separately in Python
+const lin = { bitDepth: 17900, dpOd: 4, dpId: 3.34, holes: [{ kind: 'casing', name: 'Casing', id: 8.535, bottom: 10000 },
+  { kind: 'liner', name: 'Liner', id: 6.094, top: 9500, bottom: 15000 }, { kind: 'open', name: 'OH', id: 6, bottom: 18000 }],
+  bha: [{ name: 'Motor', od: 4.75, id: 2.25, len: 30 }, { name: 'DC', od: 4.75, id: 2.5, len: 570 }, { name: 'HW', od: 4, id: 2.5, len: 1000 }] };
+const lm = C.wellModel({ pits: 400, liner: 6, stroke: 12, eff: 97 }, lin);
+eq('liner well has no issues', lm.issues.length, 0);
+eq('liner well string', lm.surfaceToBit, 186.3227656887507); eq('liner well annulus', lm.bottomsUp, 690.0662866718476);
+eq('liner well below bit', lm.belowBit, 3.497182824946571); eq('liner well BHA length', lm.bhaLen, 1600);
+const bad = (chg) => C.wellModel({}, Object.assign(JSON.parse(JSON.stringify(lin)), chg)).issues.length > 0 ? 1 : 0;
+eq('flags bit past hole bottom', bad({ bitDepth: 18500 }), 1);
+eq('flags pipe too big', bad({ dpOd: 7, dpId: 6 }), 1);
+eq('flags BHA longer than depth', bad({ bitDepth: 1000 }), 1);
+eq('flags blank component', bad({ bha: [{ name: 'x', od: '', id: '', len: '' }] }), 1);
 eq('time to bump', hz.jobTime(), 60 / 5 + 410 / 7 + 235 / 6 + 10 / 6 + hz.S[4].v / 8);
 
 out.insertAdjacentHTML('afterbegin', `<h2 id="sum" class="${fail ? 'f' : 'p'}">${pass} passed, ${fail} failed</h2>`);

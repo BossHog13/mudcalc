@@ -105,21 +105,89 @@
   }
   C.integrate = integrate;
 
-  // w: {casingId, shoe, holeSize, td, dpOd, dpId, bhaOd, bhaId, bhaLen, pits, pumpType, liner, rod, stroke, eff, spm}
-  C.wellModel = w => {
-    const td = num(w.td), shoe = Math.min(num(w.shoe), td), bhaLen = Math.min(num(w.bhaLen), td);
-    const bhaTop = td - bhaLen;
-    const strCap = x => (x >= bhaTop ? C.cap(w.bhaId) : C.cap(w.dpId));
-    const annCap = x => C.annCap(x <= shoe ? w.casingId : w.holeSize, x >= bhaTop ? w.bhaOd : w.dpOd);
-    const breaks = [bhaTop, shoe];
+  // Old single-string well -> setup with hole sections and a component list.
+  C.setupFromLegacy = w => ({
+    bitDepth: w.td, dpOd: w.dpOd, dpId: w.dpId,
+    holes: [{ kind: 'casing', name: 'Casing', id: w.casingId, top: '', bottom: w.shoe },
+      { kind: 'open', name: 'Open hole', id: w.holeSize, top: '', bottom: '' }],
+    bha: [{ name: 'BHA', od: w.bhaOd, id: w.bhaId, len: w.bhaLen }]
+  });
+
+  // w: pits and pump. s: {bitDepth, dpOd, dpId, holes:[{kind:'casing'|'liner'|'open', name, id, top, bottom}],
+  //   bha:[{name, od, id, len}] listed from the bit up}. Drill pipe fills from the last component to surface.
+  C.wellModel = (w, s) => {
+    s = s || C.setupFromLegacy(w);
+    const td = num(s.bitDepth), issues = [];
+    const add = t => { if (!issues.includes(t)) issues.push(t); };
+    if (td <= 0) add('Enter the bit depth.');
+
+    // Hole sections. Inside casing and liners, the smallest ID at a depth is the one that counts.
+    const cased = [], open = [];
+    (s.holes || []).forEach(h => {
+      const nm = h.name || 'Hole section', id = num(h.id);
+      if (id <= 0) { add(nm + ': enter the ID.'); return; }
+      if (h.kind === 'open') { open.push({ name: nm, id, bottom: num(h.bottom) || null }); return; }
+      const top = h.kind === 'liner' ? num(h.top) : 0, bottom = num(h.bottom);
+      if (h.kind === 'liner' && top <= 0) { add(nm + ': enter the top depth.'); return; }
+      if (bottom <= top) { add(nm + ': bottom must be deeper than the top.'); return; }
+      cased.push({ name: nm, id, top, bottom });
+    });
+    let prev = cased.reduce((d, h) => Math.max(d, h.bottom), 0);
+    const openSecs = [];
+    open.sort((a, b) => (a.bottom || Infinity) - (b.bottom || Infinity)).forEach(h => {
+      const bottom = h.bottom || Math.max(td, prev);
+      if (bottom > prev) { openSecs.push({ name: h.name, id: h.id, top: prev, bottom }); prev = bottom; }
+      else if (h.bottom) add(h.name + ': its bottom is not below the casing or section above it.');
+    });
+    const holeAt = x => {
+      const c = cased.filter(h => x >= h.top && x <= h.bottom).sort((a, b) => a.id - b.id)[0];
+      return c || openSecs.find(h => x >= h.top && x <= h.bottom) || null;
+    };
+
+    // String, from the bit up
+    const str = [];
+    let pos = td;
+    (s.bha || []).forEach((p, i) => {
+      const nm = p.name || 'Component ' + (i + 1), od = num(p.od), id = num(p.id), len = num(p.len);
+      if (len <= 0) { add(nm + ': enter the length.'); return; }
+      if (od <= 0 || id <= 0 || id >= od) { add(nm + ': check OD and ID.'); return; }
+      if (len > pos + 1e-6) add('BHA is longer than the bit depth.');
+      const top = Math.max(pos - len, 0);
+      if (pos > top) str.push({ name: nm, od, id, top, bottom: pos });
+      pos = top;
+    });
+    if (pos > 0) {
+      const od = num(s.dpOd), id = num(s.dpId);
+      if (od <= 0 || id <= 0 || id >= od) add('Drill pipe: check OD and ID.');
+      else str.push({ name: 'Drill pipe', od, id, top: 0, bottom: pos });
+    }
+
+    // Split into intervals where both the hole and the pipe are constant
+    const pts = [0, td];
+    cased.concat(openSecs, str).forEach(x => pts.push(x.top, x.bottom));
+    const cuts = [...new Set(pts.filter(p => p >= 0 && p <= td))].sort((a, b) => a - b);
+    const segs = [];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const top = cuts[i], bottom = cuts[i + 1], mid = (top + bottom) / 2;
+      const hole = holeAt(mid), pipe = str.find(p => mid >= p.top && mid <= p.bottom);
+      if (!hole) { add('No hole size entered from ' + Math.round(top) + ' to ' + Math.round(bottom) + ' ft.'); continue; }
+      if (!pipe) continue;
+      if (pipe.od >= hole.id) add(pipe.name + ' (' + pipe.od + ' in) does not fit in ' + hole.name + ' (' + hole.id + ' in).');
+      segs.push({ top, bottom, hole, pipe, ann: C.annCap(hole.id, pipe.od), str: C.cap(pipe.id) });
+    }
+    const sum = (k, a, b) => segs.reduce((v, g) => v + Math.max(0, Math.min(b, g.bottom) - Math.max(a, g.top)) * g[k], 0);
+    const stringVol = (a, b) => sum('str', a, b), annVol = (a, b) => sum('ann', a, b);
+    const deepest = Math.max(td, prev);
+    const belowCuts = [td, deepest, ...cased.concat(openSecs).flatMap(h => [h.top, h.bottom])];
+    const belowBit = integrate(x => { const h = holeAt(x); return h ? C.cap(h.id) : 0; }, td, deepest, belowCuts);
+
     const po = w.pumpType === 'duplex'
       ? C.pumpDuplex(w.liner, w.rod, w.stroke, w.eff)
       : C.pumpTriplex(w.liner, w.stroke, w.eff);
-    const stringVol = (a, b) => integrate(strCap, Math.max(a, 0), Math.min(b, td), breaks);
-    const annVol = (a, b) => integrate(annCap, Math.max(a, 0), Math.min(b, td), breaks);
     const sv = stringVol(0, td), av = annVol(0, td);
     return {
-      td, po, gpm: po * 42 * num(w.spm), stringVol, annVol,
+      td, po, gpm: po * 42 * num(w.spm), stringVol, annVol, segs, issues, valid: !issues.length,
+      bhaLen: td - pos, dpLen: pos, deepest, belowBit,
       surfaceToBit: sv, bottomsUp: av, holeVol: sv + av,
       suctionToSuction: sv + av + num(w.pits)
     };
@@ -216,10 +284,11 @@
     const m = { cc, L, SH, FC, PS, TD, ao, ac, Vin, Vfc, Van, Vtot: Vin + Van, S, BUMP, topPlugAt, bottomPlugAt,
       firstCement, lastCement, mud, tvd, shoeTvd: tvd(SH), shoeTrack: { ft: SH - FC, bbl: (SH - FC) * cc } };
 
-    // Burst sub: reference figures only, it does not change any fluid position or pressure.
+    // Burst sub. With air above it, the casing is filled with mud and the sub burst BEFORE spacer starts, so
+    // stage positions and lift pressure (which start from a mud-filled casing) are unchanged.
     const bd = num(job.burstDepth);
     m.burst = bd > 0 ? { md: bd, valid: bd < FC, tvd: tvd(bd), toSub: bd * cc, subToFloat: Math.max(FC - bd, 0) * cc,
-      hydro: C.hydro(mud, tvd(bd)) } : null;
+      hydro: C.hydro(mud, tvd(bd)), air: job.burstAir !== 'none', fill: job.burstAir !== 'none' ? L + bd * cc : 0 } : null;
 
     // Path position (bbl from start of lines) -> where the fluid is.
     m.depthAt = s => {

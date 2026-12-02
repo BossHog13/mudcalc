@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever any app file changes so phones pick up the update.
-const VERSION = 'mudcalc-1.1.0';
+const VERSION = 'mudcalc-1.3.0';
 const FILES = ['./', 'index.html', 'styles.css', 'calc.js', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-180.png',
   'icon-512-maskable.png', 'favicon-64.png'];

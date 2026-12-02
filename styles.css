@@ -77,3 +77,11 @@ svg text{font-family:inherit}
 .legend span{display:flex;align-items:center;gap:4px}
 .toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:14px;z-index:9}
 .hidden{display:none!important}
+.pickrow{display:flex;align-items:center;gap:10px;margin:4px 0}
+.pickrow span{flex:0 0 52px;font-size:14px;color:var(--tx2)}
+.pickrow select{flex:1 1 0;min-width:0;max-width:none}
+.btns.tight{margin:6px 0 8px}
+.btns.tight button{padding:8px 12px}
+.stage .top select{flex-basis:108px;width:108px}
+button.sq{flex:0 0 40px;width:40px;height:40px;padding:0;font-size:20px}
+button:disabled{opacity:.35}
