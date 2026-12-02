@@ -5,7 +5,7 @@
   const $ = s => document.querySelector(s);
   const main = $('#main');
   const KEY = 'mudcalc.v1';
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
 
   // ---------- Formatting ----------
   const fmt = (n, dp = 0) => (isFinite(n) ? Number(n).toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp }) : '--');
@@ -17,7 +17,7 @@
   const DEFAULT_WELL = { casingId: 8.535, shoe: 8320, holeSize: 8.5, td: 10500, dpOd: 5, dpId: 4.276, bhaOd: 6.5, bhaId: 2.813, bhaLen: 600,
     pits: 450, pumpType: 'triplex', liner: 6, rod: 2, stroke: 12, eff: 97, spm: 90, depth: 5000 };
   const JOB_DEFAULTS = { casingId: 4.778, casingOd: 5.5, holeSize: 8.75, shoe: 18000, floatCollar: 17900, td: 18050, prevId: 8.835, prevShoe: 9000,
-    lines: 2, mudWeight: 10, washoutPct: 30, dispBpm: 8, bumpOver: 500, pumped: 0 };
+    lines: 2, mudWeight: 10, washoutPct: 30, dispBpm: 8, bumpOver: 500, pumped: 0, burstDepth: '', burstPsi: '', burstBbl: '' };
   function newJob(name, example) {
     const j = Object.assign({ id: uid(), name: name || 'New cement job' }, JOB_DEFAULTS);
     j.profile = { mode: 'simple', kop: 9500, bur: 10, inc: 90, survey: '' };
@@ -269,7 +269,7 @@
     const f = (k, l) => `<label>${l}<input type="text" inputmode="decimal" autocomplete="off" data-o="${o}" data-k="${k}" value="${esc(s[k])}"></label>`;
     return `<div class="stage"><div class="top"><span class="sw" style="background:${color}"></span>
       <input type="text" class="n" data-o="${o}" data-k="name" value="${esc(s.name)}" aria-label="Stage name">
-      <select data-o="${o}" data-k="kind" data-rr="1" aria-label="Stage type" style="width:96px">${STAGE_KINDS.map(([v, t]) => `<option value="${v}"${s.kind === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+      <select data-o="${o}" data-k="kind" data-rr="1" aria-label="Stage type">${STAGE_KINDS.map(([v, t]) => `<option value="${v}"${s.kind === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="fields">${f('bbl', 'bbl')}${f('ppg', 'ppg')}${f('bpm', 'bpm')}${isC ? f('yield', 'Yield ft³/sk') + f('water', 'Water gal/sk') + '<span></span>' + f('toc', 'Top of cement ft') + f('excess', 'Excess % (OH)') : ''}</div>
       ${isC ? `<div class="calc" id="st-calc-${i}"></div>` : ''}
       <div class="btns" style="margin:6px 0 0">${i > 0 ? `<button class="ghost" data-act="stup" data-i="${i}">Move up</button>` : ''}<button class="ghost danger" data-act="strm" data-i="${i}">Remove</button></div></div>`;
@@ -277,7 +277,7 @@
   screens.cement = {
     title: 'Cement',
     render() {
-      const j = job(), v = S.ui.cement;
+      const j = job(), v = S.ui.cement, m0 = C.cementModel(j);
       let h = cementBar();
       if (v === 'setup') {
         const m = C.cementModel(j);
@@ -288,6 +288,9 @@
           field('job', 'td', 'TD', 'ft MD', 'Rathole below shoe gets tail cement') +
           field('job', 'prevId', 'Previous casing ID', 'in') + field('job', 'prevShoe', 'Previous casing shoe', 'ft MD') +
           field('job', 'lines', 'Surface lines', 'bbl'));
+        h += card('Burst sub', field('job', 'burstDepth', 'Burst sub depth', 'ft MD', 'Leave blank if not run') +
+          field('job', 'burstPsi', 'Pressure to burst', 'psi', 'Surface pressure') + field('job', 'burstBbl', 'Volume to burst', 'bbl') +
+          `<p class="note" id="c-burst"></p>`);
         const p = j.profile;
         h += card('Well profile (for lift pressure)', selectRow('prof', 'mode', 'Profile', [['vertical', 'Vertical'], ['simple', 'Kick-off and build'], ['survey', 'Paste survey']], true) +
           (p.mode === 'simple' ? field('prof', 'kop', 'Kick-off point', 'ft MD') + field('prof', 'bur', 'Build rate', '°/100') + field('prof', 'inc', 'Lateral inclination', '°') : '') +
@@ -304,6 +307,7 @@
       } else if (v === 'job') {
         h += res('c-bump', 'Volume to bump (behind top plug)') +
           `<div class="grid2">${res('c-sp', 'Spacer to surface')}${res('c-ce', 'Cement to surface')}</div>` +
+          (m0.burst ? res('c-bs', 'Burst sub') : '') +
           `<div class="card" style="margin-top:12px"><div class="status" id="c-status"></div><div class="status-sub" id="c-status-s"></div>
           <svg id="c-well" viewBox="0 0 320 330" width="100%" role="img" aria-label="Wellbore with fluid positions, drawn by measured depth"></svg>
           <div class="legend" id="c-legend"></div>
@@ -324,6 +328,9 @@
       const j = job(), m = C.cementModel(j), v = S.ui.cement;
       if (v === 'setup') {
         set('c-trk', fmt(m.shoeTrack.ft) + ' ft · ' + fmt(m.shoeTrack.bbl, 1) + ' bbl');
+        const bs = m.burst;
+        set('c-burst', !bs ? 'Enter a depth to see casing volumes at the sub.' : !bs.valid ? 'Check the depth: the burst sub should be above the float collar.' :
+          'TVD ' + fmt(bs.tvd) + ' ft · Casing to sub ' + fmt(bs.toSub, 1) + ' bbl · Sub to float collar ' + fmt(bs.subToFloat, 1) + ' bbl · Mud hydrostatic at sub ' + fmt(bs.hydro) + ' psi');
         const nS = m.S.length - 1;
         set('c-tvd', fmt(m.shoeTvd) + ' ft' + (j.profile.mode === 'survey' ? ' (' + C.parseSurvey(j.profile.survey).length + ' stations)' : ''));
         set('c-disp', fmt(m.S[nS].v, 1) + ' bbl at ' + fmt(m.mud, 1) + ' ppg');
@@ -351,6 +358,8 @@
           set(id, fmt(r.gauge) + '–' + fmt(r.washed) + ' bbl', r.reaches ? 'Gauge hole, at ' + tm(r.time) + ' into job' : 'Won\'t reach. At bump: ' + fmt(r.atBumpMd) + ' ft MD');
         };
         tile('c-sp', m.firstSpacer, 'spacer'); tile('c-ce', m.firstCement, 'cement');
+        if (m.burst) set('c-bs', (num(j.burstPsi) ? fmt(num(j.burstPsi)) + ' psi' : '-- psi') + ' · ' + (num(j.burstBbl) ? fmt(num(j.burstBbl), 1) + ' bbl' : '-- bbl'),
+          m.burst.valid ? 'At ' + fmt(m.burst.md) + ' ft MD, ' + fmt(m.burst.tvd) + ' ft TVD' : 'Check the depth: should be above the float collar');
         const i = m.stageAt(P);
         let st, ss;
         if (P <= 0) { st = 'Ready to pump'; ss = 'Well full of ' + fmt(m.mud, 1) + ' ppg mud'; }
@@ -404,6 +413,11 @@
     const labels = [[0, 'Surface']];
     if (m.PS > 0) labels.push([m.PS, 'Prev. shoe ' + fmt(m.PS)]);
     const p = job().profile; if (p.mode === 'simple' && num(p.kop) > 0 && num(p.kop) < m.SH) labels.push([num(p.kop), 'KOP ' + fmt(num(p.kop))]);
+    if (m.burst && m.burst.valid) {
+      labels.push([m.burst.md, 'Burst sub ' + fmt(m.burst.md)]);
+      const by = Y(m.burst.md);
+      h += R(91, by - 3, 7, 6, '#F47B44') + R(142, by - 3, 7, 6, '#F47B44') + `<line x1="98" y1="${by}" x2="142" y2="${by}" stroke="#F47B44" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    }
     labels.push([m.FC, 'Float ' + fmt(m.FC)], [m.SH, 'Shoe ' + fmt(m.SH)]);
     labels.sort((a, b) => a[0] - b[0]);
     const ty = labels.map(l => Y(l[0]) + 4);

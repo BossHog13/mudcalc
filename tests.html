@@ -90,6 +90,12 @@ eq('lead from TOC, excess on open hole only', C.slurryFromToc(hz, 4000, 14000, 3
   5000 * C.annCap(8.835, 5.5) + 5000 * C.annCap(8.75, 5.5) * 1.3);
 eq('tail from TOC incl shoe track and rathole', C.slurryFromToc(hz, 14000, 18000, 30, true),
   4000 * C.annCap(8.75, 5.5) * 1.3 + 100 * C.cap(4.778) + 50 * C.cap(8.75) * 1.3);
+const bj = C.cementModel({ casingId: 4.778, casingOd: 5.5, holeSize: 8.75, shoe: 18000, floatCollar: 17900, mudWeight: 10, burstDepth: 10000, stages: [] });
+eq('burst: casing to sub', bj.burst.toSub, 221.7727, 0.001);
+eq('burst: sub to float', bj.burst.subToFloat, 175.2005, 0.001);
+eq('burst: hydrostatic (vertical)', bj.burst.hydro, 5200);
+// Cement Calc.xls casing volume runs from the wellhead at 350.28 ft to the float at 8233 ft
+eq('sheet casing displacement', (8233 - 350.28) * C.cap(8.535), 557.8263014688167);
 eq('time to bump', hz.jobTime(), 60 / 5 + 410 / 7 + 235 / 6 + 10 / 6 + hz.S[4].v / 8);
 
 out.insertAdjacentHTML('afterbegin', `<h2 id="sum" class="${fail ? 'f' : 'p'}">${pass} passed, ${fail} failed</h2>`);

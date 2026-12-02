@@ -216,6 +216,11 @@
     const m = { cc, L, SH, FC, PS, TD, ao, ac, Vin, Vfc, Van, Vtot: Vin + Van, S, BUMP, topPlugAt, bottomPlugAt,
       firstCement, lastCement, mud, tvd, shoeTvd: tvd(SH), shoeTrack: { ft: SH - FC, bbl: (SH - FC) * cc } };
 
+    // Burst sub: reference figures only, it does not change any fluid position or pressure.
+    const bd = num(job.burstDepth);
+    m.burst = bd > 0 ? { md: bd, valid: bd < FC, tvd: tvd(bd), toSub: bd * cc, subToFloat: Math.max(FC - bd, 0) * cc,
+      hydro: C.hydro(mud, tvd(bd)) } : null;
+
     // Path position (bbl from start of lines) -> where the fluid is.
     m.depthAt = s => {
       if (s <= L) return { in: true, d: 0, surface: true };
